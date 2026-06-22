@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cookie Clicker Defense | クッキー・クリッカー・ディフェンス</title>
+  <meta name="description" content="クッキークリッカーとタワーディフェンスが融合したドット絵のWebゲーム！友達とチャットしながらプレイしよう。">
+  <link rel="stylesheet" href="style.css">
+  <!-- PeerJS ライブラリ (P2P通信用) -->
+  <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+</head>
+<body>
+
+  <header>
+    <h1>🍪 COOKIE CLICKER DEFENSE 🛡️</h1>
+    <div class="subtitle">クッキーを増やし、タワーを建てて、友達とチャットしながら防衛せよ！</div>
+  </header>
+
+  <main class="app-container">
+    
+    <!-- 左ペイン: クッキークリッカー ＆ ショップ -->
+    <section class="panel clicker-panel">
+      <div class="panel-title">🍪 クッキークリッカー</div>
+      
+      <div class="cookie-display">
+        <h2><span id="cookieCounter">0</span> 🍪</h2>
+        <p>毎秒: <span id="cpsCounter">0</span> cps</p>
+      </div>
+
+      <div class="cookie-container">
+        <!-- generate_image で作成したドット絵クッキー -->
+        <img id="bigCookie" src="cookie.png" alt="Big Cookie">
+      </div>
+
+      <div class="shop-section-title">🏭 施設 ＆ アップグレード</div>
+      <div class="shop-container" id="buildingsList">
+        <!-- JSで動的に施設が追加される -->
+      </div>
+      
+      <div class="shop-section-title">✨ 特別強化</div>
+      <div class="shop-container" id="upgradesList" style="max-height: 150px;">
+        <!-- JSで動的にアップグレードが追加される -->
+      </div>
+    </section>
+
+    <!-- 中央ペイン: タワーディフェンス ＆ Canvas -->
+    <section class="panel game-panel">
+      <div class="panel-title">⚔️ 防衛バトルフィールド</div>
+
+      <div class="game-header">
+        <div class="stat-item">
+          <div class="stat-label">❤️ 貯蔵庫ライフ</div>
+          <div class="stat-value" id="lifeCounter">20 / 20</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">👾 ウェーブ</div>
+          <div class="stat-value" id="waveCounter">0</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">🏆 スコア</div>
+          <div class="stat-value" id="scoreCounter">0</div>
+        </div>
+      </div>
+
+      <div id="canvas-container">
+        <div id="gameAlert">道にはタワーを配置できません！</div>
+        <canvas id="gameCanvas" width="640" height="480"></canvas>
+      </div>
+
+      <div class="controls-container">
+        <!-- タワーの選択 -->
+        <div class="tower-select-section">
+          <button class="tower-select-btn" data-type="cannon">
+            <div class="tower-icon" style="background-color: #ff5722;"></div>
+            <div class="tower-name">チョコ大砲</div>
+            <div class="tower-cost">🍪 100</div>
+          </button>
+          
+          <button class="tower-select-btn" data-type="milk">
+            <div class="tower-icon" style="background-color: #00bcd4;"></div>
+            <div class="tower-name">ミルク低速</div>
+            <div class="tower-cost">🍪 250</div>
+          </button>
+          
+          <button class="tower-select-btn" data-type="grenade">
+            <div class="tower-icon" style="background-color: #8bc34a;"></div>
+            <div class="tower-name">爆発ジンジャー</div>
+            <div class="tower-cost">🍪 600</div>
+          </button>
+        </div>
+
+        <button class="btn-primary" id="startWaveBtn">🛡️ 次のウェーブ開始</button>
+      </div>
+      
+      <div style="font-size: 11px; color: #aaa; margin-top: 8px; text-align: center; width: 100%;">
+        ※配置したタワーをクリックすると、クッキーを消費してアップグレード（攻撃力・射程アップ）できます！
+      </div>
+    </section>
+
+    <!-- 右ペイン: 友達とチャット ＆ 進捗共有 -->
+    <section class="panel chat-panel">
+      <div class="panel-title">💬 友達とチャット ＆ 協力</div>
+
+      <!-- P2P接続パネル -->
+      <div class="connection-box">
+        <div style="font-size: 12px; margin-bottom: 8px; font-weight: bold;">👤 プロフィール設定</div>
+        <div class="connection-row">
+          <input type="text" id="usernameInput" placeholder="あなたの名前" value="プレイヤー">
+          <button class="btn-secondary" id="initNetworkBtn">接続準備</button>
+        </div>
+
+        <div id="peerIdSection" style="display: none; margin-top: 10px;">
+          <div style="font-size: 11px; color: #aaa;">このIDを友達に共有してね：</div>
+          <div class="peer-id-display" id="myPeerId">CCD-XXXX</div>
+        </div>
+
+        <div style="margin-top: 12px; font-size: 12px; font-weight: bold;">🔗 友達のルームに接続</div>
+        <div class="connection-row">
+          <input type="text" id="targetIdInput" placeholder="友達のIDを入力">
+          <button class="btn-secondary" id="connectBtn" disabled>接続する</button>
+        </div>
+      </div>
+
+      <!-- 友達のリアルタイム進捗 -->
+      <div class="friend-progress-box" id="friendProgressInfo">
+        <div style="color: #aaa; font-style: italic; text-align: center;">友達が接続すると進捗が表示されます</div>
+      </div>
+
+      <!-- チャットメッセージログ -->
+      <div class="chat-messages" id="chatMessages">
+        <div class="msg-system">チャット機能を使うには、「接続準備」をして友達と接続してください。</div>
+      </div>
+
+      <!-- 入力中ステータス -->
+      <div id="typingIndicator" class="typing-indicator"></div>
+
+      <!-- 絵文字リアクションスタンプ -->
+      <div class="reaction-container" id="reactionContainer">
+        <button class="reaction-btn disabled" data-emoji="🍪">🍪</button>
+        <button class="reaction-btn disabled" data-emoji="👍">👍</button>
+        <button class="reaction-btn disabled" data-emoji="🎉">🎉</button>
+        <button class="reaction-btn disabled" data-emoji="🔥">🔥</button>
+        <button class="reaction-btn disabled" data-emoji="🚨">🚨</button>
+      </div>
+
+      <!-- チャット送信フォーム -->
+      <div class="chat-input-row">
+        <input type="text" id="chatInput" placeholder="メッセージを入力..." disabled>
+        <button class="btn-secondary" id="sendChatBtn" disabled>送信</button>
+      </div>
+
+      <!-- ユーティリティ -->
+      <div class="footer-row">
+        <button class="btn-mute" id="muteBtn">🔊 サウンドON</button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ゲーム・ネットワーク統合スクリプト -->
+  <script type="module">
+    import audio from './audio.js';
+    import network from './network.js';
+    import game from './game.js';
+
+    // ゲーム起動
+    game.init();
+
+    const initNetworkBtn = document.getElementById('initNetworkBtn');
+    const usernameInput = document.getElementById('usernameInput');
+    const peerIdSection = document.getElementById('peerIdSection');
+    const myPeerId = document.getElementById('myPeerId');
+    const targetIdInput = document.getElementById('targetIdInput');
+    const connectBtn = document.getElementById('connectBtn');
+    const chatInput = document.getElementById('chatInput');
+    const sendChatBtn = document.getElementById('sendChatBtn');
+    const chatMessages = document.getElementById('chatMessages');
+    const typingIndicator = document.getElementById('typingIndicator');
+    const reactionContainer = document.getElementById('reactionContainer');
+
+    // ネットワーク初期化
+    initNetworkBtn.addEventListener('click', () => {
+      audio.init();
+      audio.startBGM(); // 初回クリックでBGM開始
+
+      const username = usernameInput.value.trim() || 'プレイヤー';
+      initNetworkBtn.disabled = true;
+      usernameInput.disabled = true;
+
+      addSystemMessage('サーバーに接続中...');
+
+      network.init(username, (id) => {
+        myPeerId.innerText = id;
+        peerIdSection.style.display = 'block';
+        connectBtn.disabled = false;
+        addSystemMessage(`接続準備完了！ID: ${id}`);
+      });
+    });
+
+    // 友達に接続
+    connectBtn.addEventListener('click', () => {
+      const targetId = targetIdInput.value.trim();
+      if (!targetId) return;
+
+      addSystemMessage(`${targetId} に接続を試みています...`);
+      network.connectToPeer(targetId);
+    });
+
+    // チャット送信
+    const sendMsg = () => {
+      const text = chatInput.value.trim();
+      if (!text) return;
+
+      if (network.sendChatMessage(text)) {
+        appendChatMessage('あなた', text);
+        chatInput.value = '';
+        network.sendTypingStatus(false); // 送信完了したら入力中ステータス解除
+      }
+    };
+
+    sendChatBtn.addEventListener('click', sendMsg);
+    chatInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') sendMsg();
+    });
+
+    // 自分が入力中のイベント送信
+    let typingTimeout = null;
+    chatInput.addEventListener('input', () => {
+      network.sendTypingStatus(true);
+      if (typingTimeout) clearTimeout(typingTimeout);
+      typingTimeout = setTimeout(() => {
+        network.sendTypingStatus(false);
+      }, 1500); // 1.5秒入力がないと解除
+    });
+
+    // 絵文字リアクションボタンのイベントバインド
+    document.querySelectorAll('.reaction-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!network.conn) return;
+        const emoji = btn.getAttribute('data-emoji');
+        network.sendReaction(emoji);
+        game.spawnReactionEmoji(emoji);
+      });
+    });
+
+    // -------------------------------------------------------------
+    // PeerJS ネットワークのコールバック定義
+    // -------------------------------------------------------------
+    
+    // 接続成功時
+    network.onConnectCallback = () => {
+      addSystemMessage(`接続成功！ ${network.connectedUser || '友達'} が入室しました。`);
+      
+      // UIをチャット可能にする
+      chatInput.disabled = false;
+      sendChatBtn.disabled = false;
+      connectBtn.disabled = true;
+      targetIdInput.disabled = true;
+
+      // リアクションボタン有効化
+      document.querySelectorAll('.reaction-btn').forEach(btn => {
+        btn.classList.remove('disabled');
+      });
+
+      // 初回同期データ送信
+      game.syncWithFriend();
+    };
+
+    // 切断時
+    network.onDisconnectCallback = () => {
+      addSystemMessage('接続が切断されました。');
+      chatInput.disabled = true;
+      sendChatBtn.disabled = true;
+      connectBtn.disabled = false;
+      targetIdInput.disabled = false;
+      
+      // リアクションボタン無効化
+      document.querySelectorAll('.reaction-btn').forEach(btn => {
+        btn.classList.add('disabled');
+      });
+
+      typingIndicator.classList.remove('active');
+      document.getElementById('friendProgressInfo').innerHTML = `
+        <div style="color: #aaa; font-style: italic; text-align: center;">接続が切断されました</div>
+      `;
+      game.friendProgress = null;
+    };
+
+    // チャットメッセージ受信時
+    network.onMessageCallback = (sender, text) => {
+      appendChatMessage(sender, text);
+    };
+
+    // 相手が入力開始/終了したとき
+    network.onTypingCallback = (isTyping) => {
+      const name = network.connectedUser || '友達';
+      if (isTyping) {
+        typingIndicator.innerText = `${name} が入力中...`;
+        typingIndicator.classList.add('active');
+      } else {
+        typingIndicator.classList.remove('active');
+      }
+    };
+
+    // 絵文字リアクション受信時
+    network.onReactionCallback = (emoji) => {
+      game.spawnReactionEmoji(emoji);
+      addSystemMessage(`${network.connectedUser || '友達'} がリアクション ${emoji} を送りました。`);
+      audio.playUpgrade(); // チャリーン音
+    };
+
+    // ゲームデータ同期受信時
+    network.onSyncCallback = (data) => {
+      game.updateFriendProgress(data);
+    };
+
+    // エラー発生時
+    network.onErrorCallback = (type, message) => {
+      addSystemMessage(`エラー (${type}): ${message}`);
+    };
+
+    // -------------------------------------------------------------
+    // チャットログ表示用ヘルパー
+    // -------------------------------------------------------------
+    function addSystemMessage(text) {
+      const div = document.createElement('div');
+      div.className = 'msg-system';
+      div.innerText = `[システム] ${text}`;
+      chatMessages.appendChild(div);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    // ユーザー名から一意の色を生成
+    function getUsernameColor(username) {
+      if (username === 'あなた') return '#00e5ff';
+      let hash = 0;
+      for (let i = 0; i < username.length; i++) {
+        hash = username.charCodeAt(i) + ((hash << 5) - hash);
+      }
+      const h = Math.abs(hash % 360);
+      return `hsl(${h}, 90%, 65%)`; // 明るく見やすいカラー
+    }
+
+    function appendChatMessage(sender, text) {
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const color = getUsernameColor(sender);
+      
+      const div = document.createElement('div');
+      div.className = 'msg';
+      div.innerHTML = `
+        <span class="msg-time">[${timeStr}]</span>
+        <span class="msg-sender" style="color: ${color}">${sender}:</span>
+        <span class="msg-body"></span>
+      `;
+      div.querySelector('.msg-body').innerText = text; // XSS対策
+      chatMessages.appendChild(div);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+      
+      // チャット受信時の短いピコッ音
+      if (sender !== 'あなた') {
+        audio.playClick();
+      }
+    }
+
+  </script>
+</body>
+</html>
