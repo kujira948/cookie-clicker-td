@@ -1,33 +1,27 @@
-// network.js - PeerJSを用いたP2P接続とデータ同期
+// network.js - PeerJS P2P通信 + チャット + 進捗同期 + 素材トレード
 
 class NetworkManager {
   constructor() {
     this.peer = null;
     this.conn = null;
     this.peerId = null;
-    this.username = 'プレイヤー';
+    this.username = 'オペレーター';
     this.connectedUser = null;
-    
-    // コールバック関数
+
     this.onConnectCallback = null;
     this.onDisconnectCallback = null;
     this.onMessageCallback = null;
     this.onSyncCallback = null;
     this.onTypingCallback = null;
     this.onReactionCallback = null;
+    this.onTradeCallback = null;
     this.onErrorCallback = null;
   }
 
   init(username, onReady) {
-    this.username = username || 'プレイヤー';
-    
-    // PeerJSの初期化 (PeerJSのパブリッククラウドシグナリングサーバーを使用)
-    // IDをランダムかつ短くするために prefix + ランダム数値にする
-    const randomId = 'ccd-' + Math.floor(1000 + Math.random() * 9000);
-    
-    this.peer = new Peer(randomId, {
-      debug: 1
-    });
+    this.username = username || 'オペレーター';
+    const randomId = 'fcd-' + Math.floor(1000 + Math.random() * 9000);
+    this.peer = new Peer(randomId, { debug: 1 });
 
     this.peer.on('open', (id) => {
       this.peerId = id;
@@ -35,16 +29,15 @@ class NetworkManager {
     });
 
     this.peer.on('connection', (connection) => {
-      // すでに他のユーザーと接続している場合は拒否
       if (this.conn) {
         connection.on('open', () => {
-          connection.send({ type: 'system', text: 'ルームが満員です。' });
+          connection.send({ type: 'system', text: 'ファクトリーが満員です。' });
           setTimeout(() => connection.close(), 500);
         });
         return;
       }
       this.conn = connection;
-      this.setupConnectionHandlers();
+      this._setupHandlers();
     });
 
     this.peer.on('error', (err) => {
@@ -53,123 +46,89 @@ class NetworkManager {
     });
   }
 
-  // 別のピアに接続する (クライアント/ゲスト側)
   connectToPeer(targetId) {
     if (!this.peer) {
-      if (this.onErrorCallback) this.onErrorCallback('init_error', 'ネットワークが初期化されていません。');
+      if (this.onErrorCallback) this.onErrorCallback('init_error', 'ネットワーク未初期化');
       return;
     }
     this.conn = this.peer.connect(targetId);
-    this.setupConnectionHandlers();
+    this._setupHandlers();
   }
 
-  // 接続完了後のハンドラ設定
-  setupConnectionHandlers() {
+  _setupHandlers() {
     this.conn.on('open', () => {
-      // 接続成功したらお互いの名前を通知
       this.send({ type: 'handshake', username: this.username });
-      
-      if (this.onConnectCallback) {
-        this.onConnectCallback();
-      }
+      if (this.onConnectCallback) this.onConnectCallback();
     });
 
     this.conn.on('data', (data) => {
-      if (data.type === 'handshake') {
-        this.connectedUser = data.username || '友達';
-        if (this.onConnectCallback) {
-          this.onConnectCallback();
-        }
-      } else if (data.type === 'chat') {
-        if (this.onMessageCallback) {
-          this.onMessageCallback(this.connectedUser || '相手', data.text);
-        }
-      } else if (data.type === 'typing') {
-        if (this.onTypingCallback) {
-          this.onTypingCallback(data.isTyping);
-        }
-      } else if (data.type === 'reaction') {
-        if (this.onReactionCallback) {
-          this.onReactionCallback(data.emoji);
-        }
-      } else if (data.type === 'sync') {
-        if (this.onSyncCallback) {
-          this.onSyncCallback(data.data);
-        }
-      } else if (data.type === 'system') {
-        if (this.onMessageCallback) {
-          this.onMessageCallback('システム', data.text);
-        }
+      switch (data.type) {
+        case 'handshake':
+          this.connectedUser = data.username || '友達';
+          if (this.onConnectCallback) this.onConnectCallback();
+          break;
+        case 'chat':
+          if (this.onMessageCallback) this.onMessageCallback(this.connectedUser || '相手', data.text);
+          break;
+        case 'typing':
+          if (this.onTypingCallback) this.onTypingCallback(data.isTyping);
+          break;
+        case 'reaction':
+          if (this.onReactionCallback) this.onReactionCallback(data.emoji);
+          break;
+        case 'sync':
+          if (this.onSyncCallback) this.onSyncCallback(data.data);
+          break;
+        case 'trade':
+          if (this.onTradeCallback) this.onTradeCallback(data);
+          break;
+        case 'system':
+          if (this.onMessageCallback) this.onMessageCallback('SYSTEM', data.text);
+          break;
       }
     });
 
-    this.conn.on('close', () => {
-      this.handleDisconnect();
-    });
-
-    this.conn.on('error', (err) => {
-      console.error('Connection Error:', err);
-      this.handleDisconnect();
-    });
+    this.conn.on('close', () => this._handleDisconnect());
+    this.conn.on('error', () => this._handleDisconnect());
   }
 
-  handleDisconnect() {
+  _handleDisconnect() {
     this.conn = null;
     this.connectedUser = null;
-    if (this.onDisconnectCallback) {
-      this.onDisconnectCallback();
-    }
+    if (this.onDisconnectCallback) this.onDisconnectCallback();
   }
 
-  // データを送信
   send(data) {
-    if (this.conn && this.conn.open) {
-      this.conn.send(data);
-    }
+    if (this.conn && this.conn.open) this.conn.send(data);
   }
 
-  // チャットメッセージを送信
-  sendChatMessage(text) {
+  sendChat(text) {
     if (!this.conn) return false;
-    this.send({ type: 'chat', text: text });
+    this.send({ type: 'chat', text });
     return true;
   }
 
-  // 入力中ステータスを送信
-  sendTypingStatus(isTyping) {
-    if (!this.conn) return;
-    this.send({ type: 'typing', isTyping: isTyping });
+  sendTyping(isTyping) {
+    this.send({ type: 'typing', isTyping });
   }
 
-  // 絵文字スタンプを送信
   sendReaction(emoji) {
-    if (!this.conn) return;
-    this.send({ type: 'reaction', emoji: emoji });
+    this.send({ type: 'reaction', emoji });
   }
 
+  sendSync(data) {
+    this.send({ type: 'sync', data });
+  }
 
-  // ゲームの進捗状況を送信
-  sendSyncData(cookies, cps, wave) {
-    if (!this.conn) return;
-    this.send({
-      type: 'sync',
-      data: {
-        cookies: cookies,
-        cps: cps,
-        wave: wave,
-        username: this.username
-      }
-    });
+  sendTrade(itemId, amount) {
+    if (!this.conn) return false;
+    this.send({ type: 'trade', itemId, amount, sender: this.username });
+    return true;
   }
 
   disconnect() {
-    if (this.conn) {
-      this.conn.close();
-    }
-    if (this.peer) {
-      this.peer.destroy();
-      this.peer = null;
-    }
+    if (this.conn) this.conn.close();
+    if (this.peer) { this.peer.destroy(); this.peer = null; }
   }
 }
 
